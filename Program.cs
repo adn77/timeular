@@ -26,6 +26,8 @@ namespace Timeular
         public string api_host;
         public string default_activity_id;
         public string[] sides;
+        public string start_script;
+        public string stop_script;
     }
 
     internal class Program
@@ -52,6 +54,9 @@ namespace Timeular
         private static HttpClient http;
         private static string lastTimesheet = null;
         private static DateTime lastStart = DateTime.UtcNow;
+        private static string startScript;
+        private static string stopScript;
+        private static string scriptPath;
 
         static async Task Main()
         {
@@ -60,6 +65,7 @@ namespace Timeular
 
             // using SpecialFolder.Personal since it's easier to find than ApplicationFolder
             string configPath = System.Environment.GetFolderPath(System.Environment.SpecialFolder.Personal);
+            scriptPath = configPath;
             string fileName = "timeular.json";
             string configFileName = Path.Combine(configPath, fileName);
 
@@ -77,6 +83,8 @@ namespace Timeular
                 }
                 apiHost = settings.api_host;
                 sides = settings.sides;
+                startScript = settings.start_script;
+                stopScript = settings.stop_script;
             }
             // copy template config file otherwise
             else
@@ -356,6 +364,9 @@ namespace Timeular
         }
         private static async void StartTimesheet(string activity)
         {
+            // run optional external script, passing the activity (PROJECT_ID.ACTIVITY_ID) as first argument
+            RunScript(startScript, activity);
+
             // stop previous activity
             if ( !(lastTimesheet is null) ) { StopTimesheet(lastTimesheet); }
 
@@ -396,6 +407,10 @@ namespace Timeular
         {
             if (timesheet != null)
             {
+                // run optional external script - called before any await,
+                // so it is launched before StartTracking.cmd when switching sides
+                RunScript(stopScript);
+
                 // if the previous time entry is shorter than 60s, delete it
                 if (DateTime.Now.Subtract(lastStart).TotalSeconds < 60)
                 {
@@ -466,6 +481,33 @@ namespace Timeular
                     ShowMessage("Timeular ERROR", "Could not delete activity!!!");
                     Console.WriteLine("Error " + response.StatusCode.ToString() + ": " + json.ToString());
                 }
+            }
+        }
+        private static void RunScript(string scriptName, string arguments = "")
+        {
+            // scripts are optional - silently skip if not present
+            if (scriptName is null || scriptName == "") return;
+            string script = Path.Combine(scriptPath, scriptName);
+            Console.WriteLine("Error : " + script );
+            if (!File.Exists(script)) return;
+
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(script, arguments)
+                {
+                    // WindowStyle is only honored with UseShellExecute in .NET Framework
+                    UseShellExecute = true,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                    WorkingDirectory = scriptPath
+                };
+                // don't wait for the script to finish, just release the process handle
+                Process.Start(psi)?.Dispose();
+                Console.WriteLine("Running " + scriptName + " " + arguments);
+            }
+            catch (Exception e)
+            {
+                ShowMessage("Timeular ERROR", "Could not run " + scriptName + "!!!");
+                Console.WriteLine("Error :" + e.Message);
             }
         }
     }

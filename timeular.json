@@ -12,5 +12,7 @@
   "6.3",
   "7.2",
   "8.1"
-  ]
+ ],
+ "start_script": "StartTracking.cmd",
+ "stop_script": "StopTracking.cmd"
 }
